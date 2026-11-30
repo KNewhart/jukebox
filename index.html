@@ -1,0 +1,303 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, user-scalable=no, viewport-fit=cover">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-title" content="Jukebox">
+<title>Toddler Jukebox</title>
+<style>
+  :root { --bg:#fff7e6; --ink:#2b2140; --accent:#ff7a59; --go:#2bb673; --card:#ffffff; }
+  * { box-sizing:border-box; -webkit-tap-highlight-color:transparent; }
+  html, body { margin:0; height:100%; background:var(--bg); color:var(--ink);
+    font-family:-apple-system, "SF Pro Rounded", "Avenir Next", system-ui, sans-serif;
+    -webkit-user-select:none; user-select:none; -webkit-touch-callout:none; overscroll-behavior:none; }
+  .screen { display:none; min-height:100%; }
+  .screen.on { display:block; }
+
+  /* Setup */
+  #setup { padding:32px 24px 60px; max-width:640px; margin:0 auto; }
+  #setup h1 { font-size:30px; margin:0 0 6px; }
+  #setup p { font-size:17px; line-height:1.45; }
+  label { display:block; font-weight:700; margin:22px 0 6px; font-size:16px; }
+  input[type=text] { width:100%; font-size:17px; padding:14px; border:2px solid #d9cdb8; border-radius:12px;
+    background:#fff; color:var(--ink); -webkit-user-select:text; user-select:text; }
+  .copybox { background:#fff; border:2px dashed #d9cdb8; border-radius:12px; padding:12px 14px; font-size:15px;
+    word-break:break-all; -webkit-user-select:text; user-select:text; }
+  button.big { margin-top:26px; width:100%; font-size:20px; font-weight:800; padding:18px; border:0; border-radius:16px;
+    background:var(--go); color:#fff; }
+  button.plain { margin-top:12px; width:100%; font-size:16px; padding:14px; border:2px solid #d9cdb8; border-radius:16px;
+    background:transparent; color:var(--ink); }
+  .err { color:#b3261e; font-weight:700; min-height:22px; margin-top:14px; }
+
+  /* Jukebox */
+  #grid { display:grid; gap:18px; padding:22px 22px 150px;
+    grid-template-columns:repeat(auto-fill, minmax(190px, 1fr)); }
+  .tile { position:relative; aspect-ratio:1; border:0; padding:0; border-radius:26px; overflow:hidden;
+    background:var(--card) center/cover no-repeat; box-shadow:0 6px 0 rgba(43,33,64,.18);
+    transition:transform .12s; }
+  .tile:active { transform:scale(.94); }
+  .tile .name { position:absolute; left:0; right:0; bottom:0; padding:26px 10px 10px; font-size:17px; font-weight:800;
+    color:#fff; text-align:center; background:linear-gradient(transparent, rgba(0,0,0,.72));
+    white-space:nowrap; overflow:hidden; text-overflow:ellipsis; }
+  .tile.playing { outline:9px solid var(--go); outline-offset:-9px; animation:bop 1s ease-in-out infinite; }
+  @keyframes bop { 50% { transform:scale(1.04); } }
+  @media (prefers-reduced-motion: reduce) { .tile.playing { animation:none; } }
+
+  #bar { position:fixed; left:0; right:0; bottom:0; padding:14px 22px calc(14px + env(safe-area-inset-bottom));
+    display:flex; align-items:center; gap:16px; background:rgba(255,247,230,.94);
+    -webkit-backdrop-filter:blur(8px); backdrop-filter:blur(8px); border-top:2px solid #eadfc9; }
+  #stop { flex:0 0 auto; width:96px; height:96px; border-radius:50%; border:0; background:var(--accent);
+    box-shadow:0 6px 0 rgba(43,33,64,.2); display:grid; place-items:center; }
+  #stop:active { transform:translateY(4px); box-shadow:0 2px 0 rgba(43,33,64,.2); }
+  #stop span { width:34px; height:34px; background:#fff; border-radius:6px; display:block; }
+  #now { flex:1; font-size:22px; font-weight:800; white-space:nowrap; overflow:hidden; text-overflow:ellipsis; }
+  #gear { flex:0 0 auto; width:56px; height:56px; border-radius:50%; border:0; background:transparent; font-size:26px; opacity:.28; }
+  #msg { position:fixed; top:14px; left:50%; transform:translateX(-50%); background:var(--ink); color:#fff;
+    padding:12px 18px; border-radius:14px; font-size:16px; max-width:90%; display:none; z-index:5; }
+</style>
+</head>
+<body>
+
+<!-- Parent setup screen -->
+<div id="setup" class="screen">
+  <h1>Toddler Jukebox setup</h1>
+  <p>One-time setup for a grown-up. Everything you enter stays on this iPad.</p>
+
+  <label>1. Add this Redirect URI to your Spotify developer app</label>
+  <div class="copybox" id="redirectShow"></div>
+
+  <label for="cid">2. Client ID (from the Spotify developer dashboard)</label>
+  <input type="text" id="cid" autocomplete="off" autocapitalize="off" spellcheck="false" placeholder="32 letters and numbers">
+
+  <label for="pl">3. Playlist link (a playlist you created)</label>
+  <input type="text" id="pl" autocomplete="off" autocapitalize="off" spellcheck="false" placeholder="https://open.spotify.com/playlist/...">
+
+  <button class="big" id="connect">Connect to Spotify</button>
+  <button class="plain" id="reset">Sign out and clear settings</button>
+  <div class="err" id="setupErr"></div>
+</div>
+
+<!-- Toddler screen -->
+<div id="juke" class="screen">
+  <div id="grid"></div>
+  <div id="bar">
+    <button id="stop" aria-label="Stop"><span></span></button>
+    <div id="now"></div>
+    <button id="gear" aria-label="Settings (hold for 3 seconds)">⚙</button>
+  </div>
+</div>
+<div id="msg"></div>
+
+<script src="https://sdk.scdn.co/spotify-player.js" async></script>
+<script>
+/* ---------- small helpers ---------- */
+const $ = id => document.getElementById(id);
+const store = {
+  get(k) { try { return localStorage.getItem('tj_' + k); } catch (e) { return null; } },
+  set(k, v) { try { localStorage.setItem('tj_' + k, v); } catch (e) {} },
+  del(k) { try { localStorage.removeItem('tj_' + k); } catch (e) {} }
+};
+const REDIRECT = location.origin + location.pathname;
+const SCOPES = 'streaming user-read-email user-read-private user-modify-playback-state user-read-playback-state playlist-read-private playlist-read-collaborative';
+let player = null, sdkDevice = null, sdkLoaded = false, currentUri = null, tracks = [], msgTimer = null;
+
+function show(id) { document.querySelectorAll('.screen').forEach(s => s.classList.toggle('on', s.id === id)); }
+function toast(text, ms) {
+  const m = $('msg'); m.textContent = text; m.style.display = 'block';
+  clearTimeout(msgTimer); msgTimer = setTimeout(() => m.style.display = 'none', ms || 4000);
+}
+function playlistId(link) {
+  const m = (link || '').match(/playlist[\/:]([A-Za-z0-9]+)/);
+  return m ? m[1] : null;
+}
+
+/* ---------- Spotify login (Authorization Code with PKCE, no secret needed) ---------- */
+function randomString(n) {
+  const chars = 'ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789';
+  return Array.from(crypto.getRandomValues(new Uint8Array(n)), b => chars[b % chars.length]).join('');
+}
+async function challenge(verifier) {
+  const hash = await crypto.subtle.digest('SHA-256', new TextEncoder().encode(verifier));
+  return btoa(String.fromCharCode(...new Uint8Array(hash))).replace(/\+/g, '-').replace(/\//g, '_').replace(/=+$/, '');
+}
+async function login() {
+  const verifier = randomString(64);
+  store.set('verifier', verifier);
+  const q = new URLSearchParams({
+    client_id: store.get('cid'), response_type: 'code', redirect_uri: REDIRECT,
+    scope: SCOPES, code_challenge_method: 'S256', code_challenge: await challenge(verifier)
+  });
+  location.href = 'https://accounts.spotify.com/authorize?' + q;
+}
+async function tokenRequest(params) {
+  const r = await fetch('https://accounts.spotify.com/api/token', {
+    method: 'POST', headers: { 'Content-Type': 'application/x-www-form-urlencoded' },
+    body: new URLSearchParams({ client_id: store.get('cid'), ...params })
+  });
+  if (!r.ok) throw new Error('Spotify login failed (' + r.status + ')');
+  const j = await r.json();
+  store.set('access', j.access_token);
+  store.set('expires', String(Date.now() + (j.expires_in - 60) * 1000));
+  if (j.refresh_token) store.set('refresh', j.refresh_token);
+  return j.access_token;
+}
+async function getToken() {
+  if (store.get('access') && Date.now() < Number(store.get('expires'))) return store.get('access');
+  if (!store.get('refresh')) throw new Error('Not signed in');
+  return tokenRequest({ grant_type: 'refresh_token', refresh_token: store.get('refresh') });
+}
+async function api(method, path, body) {
+  const r = await fetch(path.startsWith('http') ? path : 'https://api.spotify.com/v1' + path, {
+    method, headers: { Authorization: 'Bearer ' + await getToken(), 'Content-Type': 'application/json' },
+    body: body ? JSON.stringify(body) : undefined
+  });
+  if (!r.ok) { const e = new Error('Spotify error ' + r.status); e.status = r.status; throw e; }
+  const text = await r.text();
+  try { return text ? JSON.parse(text) : null; } catch (e) { return null; }
+}
+
+/* ---------- playlist to tiles ---------- */
+async function loadTracks() {
+  const out = [];
+  let url = '/playlists/' + store.get('pid') + '/items?limit=50';
+  while (url) {
+    const page = await api('GET', url);
+    for (const row of (page.items || [])) {
+      const t = row.item || row.track;           // new and old response shapes
+      if (!t || !t.uri || t.is_local) continue;
+      const imgs = (t.album && t.album.images) || t.images || [];
+      out.push({ uri: t.uri, name: t.name, img: (imgs[1] || imgs[0] || {}).url || '' });
+    }
+    url = page.next;
+  }
+  return out;
+}
+function render() {
+  const grid = $('grid'); grid.innerHTML = '';
+  tracks.forEach(t => {
+    const b = document.createElement('button');
+    b.className = 'tile'; b.dataset.uri = t.uri;
+    if (t.img) b.style.backgroundImage = 'url("' + t.img + '")';
+    const n = document.createElement('div'); n.className = 'name'; n.textContent = t.name;
+    b.appendChild(n);
+    b.addEventListener('click', () => play(t));
+    grid.appendChild(b);
+  });
+}
+function markPlaying(uri) {
+  currentUri = uri;
+  document.querySelectorAll('.tile').forEach(el => el.classList.toggle('playing', el.dataset.uri === uri));
+  const t = tracks.find(x => x.uri === uri);
+  $('now').textContent = t ? '♪ ' + t.name : '';
+}
+
+/* ---------- playback ---------- */
+window.onSpotifyWebPlaybackSDKReady = () => { sdkLoaded = true; if (store.get('refresh')) initPlayer(); };
+function initPlayer() {
+  if (player || !window.Spotify) return;
+  player = new Spotify.Player({
+    name: 'Toddler Jukebox',
+    getOAuthToken: cb => getToken().then(cb).catch(() => {}),
+    volume: 0.8
+  });
+  player.addListener('ready', ({ device_id }) => { sdkDevice = device_id; });
+  player.addListener('not_ready', () => { sdkDevice = null; });
+  player.addListener('player_state_changed', s => {
+    if (!s) return;
+    const cur = s.track_window && s.track_window.current_track;
+    markPlaying(s.paused ? null : (cur && cur.uri));
+  });
+  ['initialization_error', 'authentication_error', 'account_error', 'playback_error'].forEach(ev =>
+    player.addListener(ev, e => console.log(ev, e && e.message)));
+  player.connect();
+}
+async function play(t) {
+  // Must run inside the tap so iOS allows audio.
+  if (player && player.activateElement) { try { player.activateElement(); } catch (e) {} }
+  markPlaying(t.uri);
+  const body = { context_uri: 'spotify:playlist:' + store.get('pid'), offset: { uri: t.uri } };
+  try {
+    if (sdkDevice) {
+      try { await api('PUT', '/me/player/play?device_id=' + sdkDevice, body); return; }
+      catch (e) { console.log('In-page player failed, trying Spotify app', e); }
+    }
+    // Fallback: the Spotify app on this iPad (or any other open Spotify device).
+    const d = await api('GET', '/me/player/devices');
+    const list = ((d && d.devices) || []).filter(x => !x.is_restricted && x.id !== sdkDevice);
+    const dev = list.find(x => x.is_active) || list.find(x => /tablet|phone/i.test(x.type)) || list[0];
+    if (!dev) { markPlaying(null); toast('No player found. Grown-up: open the Spotify app once, then come back.', 7000); return; }
+    await api('PUT', '/me/player/play?device_id=' + dev.id, body);
+  } catch (e) {
+    markPlaying(null);
+    toast(e.status === 403 ? 'Spotify refused (Premium is required).' : 'Could not play. ' + e.message, 6000);
+  }
+}
+async function stop() {
+  markPlaying(null);
+  try { if (player) await player.pause(); } catch (e) {}
+  try { await api('PUT', '/me/player/pause'); } catch (e) {}
+}
+
+/* ---------- screens ---------- */
+function openSetup(err) {
+  $('redirectShow').textContent = REDIRECT;
+  $('cid').value = store.get('cid') || '';
+  $('pl').value = store.get('plink') || '';
+  $('setupErr').textContent = err || '';
+  show('setup');
+}
+async function openJukebox() {
+  show('juke');
+  if (sdkLoaded) initPlayer();
+  try {
+    tracks = await loadTracks();
+    if (!tracks.length) return openSetup('That playlist came back empty. It must be a playlist you created (or collaborate on).');
+    render();
+  } catch (e) {
+    openSetup(e.status === 403 || e.status === 404
+      ? 'Spotify would not share that playlist. It must be one you created (or collaborate on).'
+      : 'Could not load the playlist. ' + e.message);
+  }
+}
+$('connect').addEventListener('click', () => {
+  const cid = $('cid').value.trim(), pid = playlistId($('pl').value.trim());
+  if (!cid) return $('setupErr').textContent = 'Enter the Client ID.';
+  if (!pid) return $('setupErr').textContent = 'That does not look like a Spotify playlist link.';
+  const changedApp = cid !== store.get('cid');
+  store.set('cid', cid); store.set('pid', pid); store.set('plink', $('pl').value.trim());
+  if (store.get('refresh') && !changedApp) openJukebox(); else login();
+});
+$('reset').addEventListener('click', () => {
+  ['cid', 'pid', 'plink', 'access', 'refresh', 'expires', 'verifier'].forEach(store.del);
+  location.href = REDIRECT;
+});
+$('stop').addEventListener('click', stop);
+
+// Settings: hold the faint gear for 3 seconds (hard for small fingers to do by accident).
+let hold = null;
+const gear = $('gear');
+const startHold = e => { e.preventDefault(); hold = setTimeout(() => { stop(); openSetup(); }, 3000); };
+const endHold = () => clearTimeout(hold);
+gear.addEventListener('touchstart', startHold, { passive: false });
+gear.addEventListener('touchend', endHold); gear.addEventListener('touchcancel', endHold);
+gear.addEventListener('mousedown', startHold); gear.addEventListener('mouseup', endHold); gear.addEventListener('mouseleave', endHold);
+document.addEventListener('contextmenu', e => e.preventDefault());
+
+/* ---------- start ---------- */
+(async function start() {
+  const q = new URLSearchParams(location.search);
+  if (q.get('error')) { history.replaceState(null, '', REDIRECT); return openSetup('Spotify sign-in was cancelled.'); }
+  if (q.get('code')) {
+    const code = q.get('code');
+    history.replaceState(null, '', REDIRECT);
+    try {
+      await tokenRequest({ grant_type: 'authorization_code', code, redirect_uri: REDIRECT, code_verifier: store.get('verifier') });
+    } catch (e) { return openSetup(e.message + '. Check the Client ID and Redirect URI.'); }
+  }
+  if (store.get('cid') && store.get('pid') && store.get('refresh')) openJukebox(); else openSetup();
+})();
+</script>
+</body>
+</html>
