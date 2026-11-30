@@ -79,16 +79,10 @@
   <h1>Toddler Jukebox setup</h1>
   <p>One-time setup for a grown-up. Everything you enter stays on this iPad.</p>
 
-  <label>1. Add this Redirect URI to your Spotify developer app</label>
-  <div class="copybox" id="redirectShow"></div>
-
-  <label for="cid">2. Client ID (from the Spotify developer dashboard)</label>
-  <input type="text" id="cid" autocomplete="off" autocapitalize="off" spellcheck="false" placeholder="32 letters and numbers">
-
-  <label for="pl">3. Playlist link (a playlist you created)</label>
+  <label for="pl">1. Playlist link (a playlist you created)</label>
   <input type="text" id="pl" autocomplete="off" autocapitalize="off" spellcheck="false" placeholder="https://open.spotify.com/playlist/...">
 
-  <label for="layout">4. Tile layout</label>
+  <label for="layout">2. Tile layout</label>
   <select id="layout">
     <option value="auto">Automatic (fills the screen width)</option>
     <option value="3">3 x 3 grid (nine tiles per screen)</option>
@@ -120,6 +114,8 @@ const store = {
   del(k) { try { localStorage.removeItem('tj_' + k); } catch (e) {} }
 };
 const REDIRECT = location.origin + location.pathname;
+/* ===== Spotify Client ID for the "Ada's Jukebox" developer app. Its Redirect URI must be this page's address. ===== */
+const DEFAULT_CLIENT_ID = 'd3e211028efe49b692fbe1536df5aff6';
 const DEFAULT_PLAYLIST = 'https://open.spotify.com/playlist/5C2iWfr4eUKnUPkNDGwlbA';
 const SCOPES = 'streaming user-read-email user-read-private user-modify-playback-state user-read-playback-state playlist-read-private playlist-read-collaborative';
 let player = null, sdkDevice = null, sdkLoaded = false, currentUri = null, tracks = [], msgTimer = null;
@@ -273,8 +269,6 @@ async function stop() {
 
 /* ---------- screens ---------- */
 function openSetup(err) {
-  $('redirectShow').textContent = REDIRECT;
-  $('cid').value = store.get('cid') || '';
   $('pl').value = store.get('plink') || DEFAULT_PLAYLIST;
   $('layout').value = store.get('layout') || 'auto';
   $('setupErr').textContent = err || '';
@@ -296,8 +290,7 @@ async function openJukebox() {
   }
 }
 $('connect').addEventListener('click', () => {
-  const cid = $('cid').value.trim(), pid = playlistId($('pl').value.trim());
-  if (!cid) return $('setupErr').textContent = 'Enter the Client ID.';
+  const cid = DEFAULT_CLIENT_ID, pid = playlistId($('pl').value.trim());
   if (!pid) return $('setupErr').textContent = 'That does not look like a Spotify playlist link.';
   const changedApp = cid !== store.get('cid');
   store.set('layout', $('layout').value);
@@ -331,6 +324,9 @@ document.addEventListener('contextmenu', e => e.preventDefault());
       await tokenRequest({ grant_type: 'authorization_code', code, redirect_uri: REDIRECT, code_verifier: store.get('verifier') });
     } catch (e) { return openSetup(e.message + '. Check the Client ID and Redirect URI.'); }
   }
+  // Built-in defaults, used when this device has nothing saved yet.
+  if (store.get('cid') !== DEFAULT_CLIENT_ID) store.set('cid', DEFAULT_CLIENT_ID);
+  if (!store.get('pid') && playlistId(DEFAULT_PLAYLIST)) { store.set('pid', playlistId(DEFAULT_PLAYLIST)); store.set('plink', DEFAULT_PLAYLIST); }
   if (store.get('cid') && store.get('pid') && store.get('refresh')) openJukebox(); else openSetup();
 })();
 </script>
