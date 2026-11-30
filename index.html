@@ -67,7 +67,12 @@
   #stop:active { transform:translateY(4px); box-shadow:0 2px 0 rgba(43,33,64,.2); }
   #stop span { width:34px; height:34px; background:#fff; border-radius:6px; display:block; }
   #now { flex:1; font-size:22px; font-weight:800; white-space:nowrap; overflow:hidden; text-overflow:ellipsis; }
-  #gear { flex:0 0 auto; width:56px; height:56px; border-radius:50%; border:0; background:transparent; font-size:26px; opacity:.28; }
+  #gear { flex:0 0 auto; width:64px; height:64px; border-radius:50%; border:0; background:transparent; font-size:28px; opacity:.3;
+    touch-action:none; position:relative; color:var(--ink); }
+  #gear.holding { opacity:1; }
+  #gear.holding::after { content:""; position:absolute; inset:2px; border-radius:50%; border:5px solid var(--go);
+    clip-path:inset(100% 0 0 0); animation:fill 3s linear forwards; }
+  @keyframes fill { to { clip-path:inset(0 0 0 0); } }
   #msg { position:fixed; top:14px; left:50%; transform:translateX(-50%); background:var(--ink); color:#fff;
     padding:12px 18px; border-radius:14px; font-size:16px; max-width:90%; display:none; z-index:5; }
 </style>
@@ -77,15 +82,15 @@
 <!-- Parent setup screen -->
 <div id="setup" class="screen">
   <h1>Toddler Jukebox setup</h1>
-  <p>One-time setup.</p>
+  <p>One-time setup for a grown-up. Everything you enter stays on this iPad.</p>
 
-  <label for="pl">1. Spotify playlist link</label>
+  <label for="pl">1. Playlist link (a playlist you created)</label>
   <input type="text" id="pl" autocomplete="off" autocapitalize="off" spellcheck="false" placeholder="https://open.spotify.com/playlist/...">
 
-  <label for="layout">2. Display layout</label>
+  <label for="layout">2. Tile layout</label>
   <select id="layout">
-    <option value="auto">Fill (Desktop)</option>
-    <option value="3">3 x 3 grid (Mobile)</option>
+    <option value="auto">Automatic (fills the screen width)</option>
+    <option value="3">3 x 3 grid (nine tiles per screen)</option>
   </select>
 
   <button class="big" id="connect">Connect to Spotify</button>
@@ -246,7 +251,7 @@ async function play(t) {
   const body = { context_uri: 'spotify:playlist:' + store.get('pid'), offset: { uri: t.uri } };
   try {
     if (sdkDevice) {
-      try { await api('PUT', '/me/player/play?device_id=' + sdkDevice, body); return; }
+      try { await api('PUT', '/me/player/play?device_id=' + sdkDevice, body); loopPlaylist(sdkDevice); return; }
       catch (e) { console.log('In-page player failed, trying Spotify app', e); }
     }
     // Fallback: the Spotify app on this iPad (or any other open Spotify device).
@@ -255,11 +260,18 @@ async function play(t) {
     const dev = list.find(x => x.is_active) || list.find(x => /tablet|phone/i.test(x.type)) || list[0];
     if (!dev) { markPlaying(null); toast('No player found. Grown-up: open the Spotify app once, then come back.', 7000); return; }
     await api('PUT', '/me/player/play?device_id=' + dev.id, body);
+    loopPlaylist(dev.id);
   } catch (e) {
     markPlaying(null);
     if (e.expired) return openSetup('The Spotify sign-in has expired. Tap Connect to Spotify to sign in again.');
     toast(e.status === 403 ? 'Spotify refused (Premium is required).' : 'Could not play. ' + e.message, 6000);
   }
+}
+// Ask Spotify to repeat the whole playlist, so the first song follows the last one.
+function loopPlaylist(deviceId) {
+  setTimeout(() => {
+    api('PUT', '/me/player/repeat?state=context&device_id=' + deviceId).catch(e => console.log('Could not set repeat', e));
+  }, 1200);
 }
 async function stop() {
   markPlaying(null);
@@ -306,11 +318,19 @@ $('stop').addEventListener('click', stop);
 // Settings: hold the faint gear for 3 seconds (hard for small fingers to do by accident).
 let hold = null;
 const gear = $('gear');
-const startHold = e => { e.preventDefault(); hold = setTimeout(() => { stop(); openSetup(); }, 3000); };
-const endHold = () => clearTimeout(hold);
-gear.addEventListener('touchstart', startHold, { passive: false });
-gear.addEventListener('touchend', endHold); gear.addEventListener('touchcancel', endHold);
-gear.addEventListener('mousedown', startHold); gear.addEventListener('mouseup', endHold); gear.addEventListener('mouseleave', endHold);
+const startHold = e => {
+  e.preventDefault();
+  clearTimeout(hold);
+  try { gear.setPointerCapture(e.pointerId); } catch (x) {}
+  gear.classList.add('holding');
+  toast('Keep holding for settings…', 3000);
+  hold = setTimeout(() => { gear.classList.remove('holding'); $('msg').style.display = 'none'; stop(); openSetup(); }, 3000);
+};
+const endHold = () => { clearTimeout(hold); gear.classList.remove('holding'); };
+gear.addEventListener('pointerdown', startHold);
+['pointerup', 'pointercancel', 'lostpointercapture'].forEach(ev => gear.addEventListener(ev, endHold));
+// Backup way in for grown-ups: add #setup to the end of the page address.
+window.addEventListener('hashchange', () => { if (location.hash === '#setup') { history.replaceState(null, '', REDIRECT); stop(); openSetup(); } });
 document.addEventListener('contextmenu', e => e.preventDefault());
 
 /* ---------- start ---------- */
@@ -327,7 +347,9 @@ document.addEventListener('contextmenu', e => e.preventDefault());
   // Built-in defaults, used when this device has nothing saved yet.
   if (store.get('cid') !== DEFAULT_CLIENT_ID) store.set('cid', DEFAULT_CLIENT_ID);
   if (!store.get('pid') && playlistId(DEFAULT_PLAYLIST)) { store.set('pid', playlistId(DEFAULT_PLAYLIST)); store.set('plink', DEFAULT_PLAYLIST); }
-  if (store.get('cid') && store.get('pid') && store.get('refresh')) openJukebox(); else openSetup();
+  const wantSetup = location.hash === '#setup';
+  if (wantSetup) history.replaceState(null, '', REDIRECT);
+  if (!wantSetup && store.get('cid') && store.get('pid') && store.get('refresh')) openJukebox(); else openSetup();
 })();
 </script>
 </body>
