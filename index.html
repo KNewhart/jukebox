@@ -52,8 +52,12 @@
   @media (max-width:600px) {
     #grid.three .name { font-size:12px; padding:16px 6px 6px; }
     #grid.three .tile.playing { outline-width:6px; outline-offset:-6px; }
-    #stop { width:76px; height:76px; } #stop span { width:28px; height:28px; }
-    #now { font-size:18px; }
+    .round { width:72px; height:72px; gap:8px; }
+    #pause span { width:10px; height:28px; }
+    #play span { border-left-width:25px; border-top-width:16px; border-bottom-width:16px; margin-left:6px; }
+    #bar { gap:10px; padding-left:14px; padding-right:10px; }
+    #gear { width:48px; height:48px; font-size:24px; }
+    #now { font-size:16px; }
     #grid.three { --bar:118px; }
   }
   @keyframes bop { 50% { transform:scale(1.04); } }
@@ -62,10 +66,13 @@
   #bar { position:fixed; left:0; right:0; bottom:0; padding:14px 22px calc(14px + env(safe-area-inset-bottom));
     display:flex; align-items:center; gap:16px; background:rgba(255,247,230,.94);
     -webkit-backdrop-filter:blur(8px); backdrop-filter:blur(8px); border-top:2px solid #eadfc9; }
-  #stop { flex:0 0 auto; width:96px; height:96px; border-radius:50%; border:0; background:var(--accent);
-    box-shadow:0 6px 0 rgba(43,33,64,.2); display:grid; place-items:center; }
-  #stop:active { transform:translateY(4px); box-shadow:0 2px 0 rgba(43,33,64,.2); }
-  #stop span { width:34px; height:34px; background:#fff; border-radius:6px; display:block; }
+  .round { flex:0 0 auto; width:96px; height:96px; border-radius:50%; border:0; background:var(--accent);
+    box-shadow:0 6px 0 rgba(43,33,64,.2); display:flex; align-items:center; justify-content:center; gap:10px; }
+  .round:active { transform:translateY(4px); box-shadow:0 2px 0 rgba(43,33,64,.2); }
+  #pause span { width:13px; height:36px; background:#fff; border-radius:4px; display:block; }
+  #play { background:var(--go); }
+  #play span { display:block; width:0; height:0; margin-left:8px;
+    border-left:32px solid #fff; border-top:20px solid transparent; border-bottom:20px solid transparent; }
   #now { flex:1; font-size:22px; font-weight:800; white-space:nowrap; overflow:hidden; text-overflow:ellipsis; }
   #gear { flex:0 0 auto; width:64px; height:64px; border-radius:50%; border:0; background:transparent; font-size:28px; opacity:.3;
     touch-action:none; position:relative; color:var(--ink); }
@@ -102,7 +109,8 @@
 <div id="juke" class="screen">
   <div id="grid"></div>
   <div id="bar">
-    <button id="stop" aria-label="Stop"><span></span></button>
+    <button id="play" class="round" aria-label="Play"><span></span></button>
+    <button id="pause" class="round" aria-label="Pause"><span></span><span></span></button>
     <div id="now"></div>
     <button id="gear" aria-label="Settings (hold for 3 seconds)">⚙</button>
   </div>
@@ -124,6 +132,7 @@ const DEFAULT_CLIENT_ID = 'd3e211028efe49b692fbe1536df5aff6';
 const DEFAULT_PLAYLIST = 'https://open.spotify.com/playlist/5C2iWfr4eUKnUPkNDGwlbA';
 const SCOPES = 'streaming user-read-email user-read-private user-modify-playback-state user-read-playback-state playlist-read-private playlist-read-collaborative';
 let player = null, sdkDevice = null, sdkLoaded = false, currentUri = null, tracks = [], msgTimer = null;
+let lastUri = null, lastDevice = null;   // what to resume, and where
 
 function show(id) { document.querySelectorAll('.screen').forEach(s => s.classList.toggle('on', s.id === id)); }
 function toast(text, ms) {
@@ -219,9 +228,10 @@ function render() {
 }
 function markPlaying(uri) {
   currentUri = uri;
+  if (uri) lastUri = uri;
   document.querySelectorAll('.tile').forEach(el => el.classList.toggle('playing', el.dataset.uri === uri));
-  const t = tracks.find(x => x.uri === uri);
-  $('now').textContent = t ? '♪ ' + t.name : '';
+  const t = tracks.find(x => x.uri === (uri || lastUri));
+  $('now').textContent = t ? (uri ? '♪ ' : '❚❚ ') + t.name : '';
 }
 
 /* ---------- playback ---------- */
@@ -251,7 +261,7 @@ async function play(t) {
   const body = { context_uri: 'spotify:playlist:' + store.get('pid'), offset: { uri: t.uri } };
   try {
     if (sdkDevice) {
-      try { await api('PUT', '/me/player/play?device_id=' + sdkDevice, body); loopPlaylist(sdkDevice); return; }
+      try { await api('PUT', '/me/player/play?device_id=' + sdkDevice, body); lastDevice = sdkDevice; loopPlaylist(sdkDevice); return; }
       catch (e) { console.log('In-page player failed, trying Spotify app', e); }
     }
     // Fallback: the Spotify app on this iPad (or any other open Spotify device).
@@ -260,7 +270,7 @@ async function play(t) {
     const dev = list.find(x => x.is_active) || list.find(x => /tablet|phone/i.test(x.type)) || list[0];
     if (!dev) { markPlaying(null); toast('No player found. Grown-up: open the Spotify app once, then come back.', 7000); return; }
     await api('PUT', '/me/player/play?device_id=' + dev.id, body);
-    loopPlaylist(dev.id);
+    lastDevice = dev.id; loopPlaylist(dev.id);
   } catch (e) {
     markPlaying(null);
     if (e.expired) return openSetup('The Spotify sign-in has expired. Tap Connect to Spotify to sign in again.');
@@ -273,10 +283,23 @@ function loopPlaylist(deviceId) {
     api('PUT', '/me/player/repeat?state=context&device_id=' + deviceId).catch(e => console.log('Could not set repeat', e));
   }, 1200);
 }
-async function stop() {
-  markPlaying(null);
+async function pause() {
+  markPlaying(null);                       // keeps the song name in the bar, marked as paused
   try { if (player) await player.pause(); } catch (e) {}
   try { await api('PUT', '/me/player/pause'); } catch (e) {}
+}
+const stop = pause;
+// Play button: carry on from where the song was paused. With nothing paused, start the first song.
+async function resume() {
+  if (player && player.activateElement) { try { player.activateElement(); } catch (e) {} }
+  if (currentUri) return;                                  // already playing
+  const t = tracks.find(x => x.uri === lastUri);
+  if (!t || !lastDevice) { if (tracks[0]) play(tracks[0]); return; }
+  try {
+    if (lastDevice === sdkDevice && player) await player.resume();
+    else await api('PUT', '/me/player/play?device_id=' + lastDevice);
+    markPlaying(t.uri);
+  } catch (e) { play(t); }                                 // could not resume, so start that song again
 }
 
 /* ---------- screens ---------- */
@@ -313,7 +336,8 @@ $('reset').addEventListener('click', () => {
   ['cid', 'pid', 'plink', 'layout', 'access', 'refresh', 'expires', 'verifier'].forEach(store.del);
   location.href = REDIRECT;
 });
-$('stop').addEventListener('click', stop);
+$('pause').addEventListener('click', pause);
+$('play').addEventListener('click', resume);
 
 // Settings: hold the faint gear for 3 seconds (hard for small fingers to do by accident).
 let hold = null;
