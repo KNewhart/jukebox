@@ -155,7 +155,11 @@ const store = {
 const REDIRECT = location.origin + location.pathname;
 /* ===== Spotify Client ID for the "Ada's Jukebox" developer app. Its Redirect URI must be this page's address. ===== */
 const DEFAULT_CLIENT_ID = 'd3e211028efe49b692fbe1536df5aff6';
-const DEFAULT_PLAYLIST = 'https://open.spotify.com/playlist/5C2iWfr4eUKnUPkNDGwlbA';
+/* ===== Built-in playlists. Each is added to a device's saved list once. Add more links here, one per line. ===== */
+const DEFAULT_PLAYLISTS = [
+  'https://open.spotify.com/playlist/5C2iWfr4eUKnUPkNDGwlbA',
+  'https://open.spotify.com/playlist/1VfZt7iH4gVDy3eEOnwQEd'
+];
 const SCOPES = 'streaming user-read-email user-read-private user-modify-playback-state user-read-playback-state playlist-read-private playlist-read-collaborative';
 let player = null, sdkDevice = null, sdkLoaded = false, currentUri = null, tracks = [], msgTimer = null;
 let lastUri = null, lastDevice = null;   // what to resume, and where
@@ -361,14 +365,19 @@ function getLists() {
   try { const a = JSON.parse(store.get('lists') || '[]'); return Array.isArray(a) ? a : []; } catch (e) { return []; }
 }
 function saveLists(a) { store.set('lists', JSON.stringify(a)); }
-// First run on a device: carry over the playlist it already used, plus the built-in one.
+// Add each built-in playlist to this device's saved list once. A built-in playlist that was
+// removed on this device stays removed; one added to the code later still shows up.
 function seedLists() {
-  if (!store.get('seeded')) {
-    const a = getLists(), add = id => { if (id && !a.some(x => x.id === id)) a.push({ id, name: '', link: 'https://open.spotify.com/playlist/' + id }); };
-    add(store.get('pid')); add(playlistId(DEFAULT_PLAYLIST));
-    saveLists(a); store.set('seeded', '1');
+  const a = getLists(), add = id => { if (id && !a.some(x => x.id === id)) a.push({ id, name: '', link: 'https://open.spotify.com/playlist/' + id }); };
+  const ids = DEFAULT_PLAYLISTS.map(playlistId).filter(Boolean);
+  let done = null;
+  try { done = JSON.parse(store.get('seededIds')); } catch (e) {}
+  if (!Array.isArray(done)) {
+    done = store.get('seeded') ? ids.slice(0, 1) : [];     // devices set up before there was a second built-in playlist
+    if (!store.get('seeded')) add(store.get('pid'));       // carry over the playlist an older version was using
   }
-  const a = getLists();
+  ids.forEach(id => { if (!done.includes(id)) { add(id); done.push(id); } });
+  saveLists(a); store.set('seededIds', JSON.stringify(done)); store.set('seeded', '1');
   if (!a.some(x => x.id === store.get('pid'))) { if (a[0]) store.set('pid', a[0].id); else store.del('pid'); }
 }
 function renderLists() {
@@ -456,7 +465,7 @@ $('connect').addEventListener('click', () => {
 $('add').addEventListener('click', addPlaylist);
 $('pl').addEventListener('keydown', e => { if (e.key === 'Enter') addPlaylist(); });
 $('reset').addEventListener('click', () => {
-  ['cid', 'pid', 'plink', 'lists', 'seeded', 'layout', 'access', 'refresh', 'expires', 'verifier'].forEach(store.del);
+  ['cid', 'pid', 'plink', 'lists', 'seeded', 'seededIds', 'layout', 'access', 'refresh', 'expires', 'verifier'].forEach(store.del);
   location.href = REDIRECT;
 });
 $('pause').addEventListener('click', pause);
