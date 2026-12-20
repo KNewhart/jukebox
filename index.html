@@ -63,6 +63,7 @@
     color:#fff; text-align:center; background:linear-gradient(transparent, rgba(0,0,0,.72));
     white-space:nowrap; overflow:hidden; text-overflow:ellipsis; }
   .tile.playing { outline:9px solid var(--go); outline-offset:-9px; animation:bop 1s ease-in-out infinite; }
+  .tile.paused { outline:9px solid var(--accent); outline-offset:-9px; }
   /* 3 x 3 layout: three columns, sized so three rows fit on screen */
   #grid.three { --gap:12px; --pad:14px; --bar:calc(var(--barh) + 8px); gap:var(--gap); padding:var(--pad) var(--pad) calc(var(--bar) + 56px);
     justify-content:center;
@@ -96,7 +97,7 @@
   /* Small screens (phones, small tablets in portrait). Kept last so it overrides the rules above. */
   @media (max-width:600px) {
     #grid.three .name { font-size:12px; padding:16px 6px 6px; }
-    #grid.three .tile.playing { outline-width:6px; outline-offset:-6px; }
+    #grid.three .tile.playing, #grid.three .tile.paused { outline-width:6px; outline-offset:-6px; }
     #bar { gap:10px; padding-left:12px; padding-right:12px; }
     .vol { font-size:44px; }
     #now { display:none; }
@@ -254,7 +255,7 @@ function render() {
     if (t.img) b.style.backgroundImage = 'url("' + t.img + '")';
     const n = document.createElement('div'); n.className = 'name'; n.textContent = t.name;
     b.appendChild(n);
-    easyTap(b, () => play(t));
+    easyTap(b, () => tileTap(t));
     grid.appendChild(b);
   });
 }
@@ -275,7 +276,10 @@ function easyTap(el, fn) {
 function markPlaying(uri) {
   currentUri = uri;
   if (uri) lastUri = uri;
-  document.querySelectorAll('.tile').forEach(el => el.classList.toggle('playing', el.dataset.uri === uri));
+  document.querySelectorAll('.tile').forEach(el => {
+    el.classList.toggle('playing', el.dataset.uri === uri);
+    el.classList.toggle('paused', !uri && el.dataset.uri === lastUri);
+  });
   const t = tracks.find(x => x.uri === (uri || lastUri));
   $('now').textContent = t ? (uri ? '♪ ' : '❚❚ ') + t.name : '';
 }
@@ -299,6 +303,12 @@ function initPlayer() {
   ['initialization_error', 'authentication_error', 'account_error', 'playback_error'].forEach(ev =>
     player.addListener(ev, e => console.log(ev, e && e.message)));
   player.connect();
+}
+// Tile tap: the playing tile pauses, the paused tile carries on, any other tile starts its song.
+function tileTap(t) {
+  if (currentUri === t.uri) return pause();
+  if (!currentUri && lastUri === t.uri && lastDevice) return resume();
+  return play(t);
 }
 async function play(t) {
   // Must run inside the tap so iOS allows audio.
