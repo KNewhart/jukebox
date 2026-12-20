@@ -14,7 +14,8 @@
 <style>
   :root { --bg:#fff7e6; --ink:#2b2140; --accent:#ff7a59; --go:#2bb673; --card:#ffffff;
     /* Round buttons: 96px, or as large as four of them fit across a narrow screen */
-    --btn:min(96px, calc((100vw - 54px) / 4)); --barh:calc(var(--btn) + 30px + env(safe-area-inset-bottom)); }
+    --btn:min(96px, calc((100vw - 54px) / 4)); --barh:calc(var(--btn) + 30px + env(safe-area-inset-bottom));
+    --top:calc(48px + env(safe-area-inset-top)); /* strip at the top that holds the settings gear */ }
   * { box-sizing:border-box; -webkit-tap-highlight-color:transparent; }
   html, body { margin:0; height:100%; background:var(--bg); color:var(--ink);
     font-family:-apple-system, "SF Pro Rounded", "Avenir Next", system-ui, sans-serif;
@@ -53,7 +54,7 @@
   .err { color:#b3261e; font-weight:700; min-height:22px; margin-top:14px; }
 
   /* Jukebox */
-  #grid { display:grid; gap:18px; padding:22px 22px calc(var(--barh) + 60px);
+  #grid { display:grid; gap:18px; padding:var(--top) 22px calc(var(--barh) + 24px);
     grid-template-columns:repeat(auto-fill, minmax(190px, 1fr)); }
   .tile { touch-action:pan-y; position:relative; aspect-ratio:1; border:0; padding:0; border-radius:26px; overflow:hidden;
     background:var(--card) center/cover no-repeat; box-shadow:0 6px 0 rgba(43,33,64,.18);
@@ -65,10 +66,10 @@
   .tile.playing { outline:9px solid var(--go); outline-offset:-9px; animation:bop 1s ease-in-out infinite; }
   .tile.paused { outline:9px solid var(--accent); outline-offset:-9px; }
   /* 3 x 3 layout: three columns, sized so three rows fit on screen */
-  #grid.three { --gap:12px; --pad:14px; --bar:calc(var(--barh) + 8px); gap:var(--gap); padding:var(--pad) var(--pad) calc(var(--bar) + 56px);
+  #grid.three { --gap:12px; --pad:14px; --bar:calc(var(--barh) + 8px); gap:var(--gap); padding:var(--top) var(--pad) calc(var(--bar) + 10px);
     justify-content:center;
     grid-template-columns:repeat(3, min(calc((100vw - 2 * var(--pad) - 2 * var(--gap)) / 3),
-                                        calc((100dvh - var(--bar) - 2 * var(--pad) - 2 * var(--gap)) / 3))); }
+                                        calc((100dvh - var(--bar) - var(--top) - var(--pad) - 2 * var(--gap)) / 3))); }
   #grid.three .tile { border-radius:18px; }
   @keyframes bop { 50% { transform:scale(1.04); } }
   @media (prefers-reduced-motion: reduce) { .tile.playing { animation:none; } }
@@ -85,13 +86,13 @@
     border-left:32px solid #fff; border-top:20px solid transparent; border-bottom:20px solid transparent; }
   .vol { background:#4a7bd0; color:#fff; font-size:50px; font-weight:800; line-height:1; font-family:inherit; padding:0 0 4px; }
   #now { flex:1; min-width:0; font-size:22px; font-weight:800; white-space:nowrap; overflow:hidden; text-overflow:ellipsis; }
-  #gear { position:fixed; right:6px; bottom:calc(var(--barh) + 6px); width:46px; height:46px; border-radius:50%; border:0;
+  #gear { position:fixed; left:50%; margin-left:-22px; top:calc(2px + env(safe-area-inset-top)); width:44px; height:44px; border-radius:50%; border:0;
     background:rgba(255,247,230,.9); font-size:24px; opacity:.35; touch-action:none; color:var(--ink); padding:0; z-index:2; }
   #gear.holding { opacity:1; }
   #gear.holding::after { content:""; position:absolute; inset:2px; border-radius:50%; border:5px solid var(--go);
     clip-path:inset(100% 0 0 0); animation:fill 3s linear forwards; }
   @keyframes fill { to { clip-path:inset(0 0 0 0); } }
-  #msg { position:fixed; top:14px; left:50%; transform:translateX(-50%); background:var(--ink); color:#fff;
+  #msg { position:fixed; top:calc(var(--top) + 8px); left:50%; transform:translateX(-50%); background:var(--ink); color:#fff;
     padding:12px 18px; border-radius:14px; font-size:16px; max-width:90%; display:none; z-index:5; }
 
   /* Small screens (phones, small tablets in portrait). Kept last so it overrides the rules above. */
